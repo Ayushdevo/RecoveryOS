@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_, or_, desc
-from typing import Optional, List, Dict, Any
+from typing import Annotated, Optional, List, Dict, Any
 
 from apps.backend.database import get_db
 from apps.backend.models import Transaction, Customer, RecoveryAction, AuditLog
@@ -145,8 +145,8 @@ def get_transactions_list(
     status: Optional[str] = None,
     merchant_category: Optional[str] = None,
     search: Optional[str] = None,
-    limit: int = 100,
-    offset: int = 0,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
     db: Session = Depends(get_db)
 ):
     """
@@ -168,7 +168,7 @@ def get_transactions_list(
         )
         
     # Order by timestamp desc to show latest payments
-    query = query.order_by(desc(Transaction.timestamp))
+    query = query.order_by(desc(Transaction.timestamp), desc(Transaction.id))
     
     total = query.count()
     results = query.offset(offset).limit(limit).all()
@@ -270,11 +270,11 @@ def get_transaction_details(transaction_id: str, db: Session = Depends(get_db)):
     }
 
 @router.get("/audit-logs", response_model=List[Dict[str, Any]])
-def get_audit_logs(limit: int = 50, db: Session = Depends(get_db)):
+def get_audit_logs(limit: Annotated[int, Query(ge=1, le=1000)] = 50, db: Session = Depends(get_db)):
     """
     Fetch the list of latest audit logs for the live logs viewer.
     """
-    audits = db.query(AuditLog).order_by(desc(AuditLog.timestamp)).limit(limit).all()
+    audits = db.query(AuditLog).order_by(desc(AuditLog.timestamp), desc(AuditLog.id)).limit(limit).all()
     return [
         {
             "id": au.id,
