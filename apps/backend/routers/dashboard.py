@@ -36,8 +36,9 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         }
         
     # Captured amount
-    recovered_revenue = db.query(func.sum(Transaction.recovered_amount)).scalar() or 0.0
-    recovered_count = db.query(Transaction).filter(Transaction.recovered == True).count()
+    recovered = failed_cohort.filter(Transaction.recovered == True)
+    recovered_revenue = recovered.with_entities(func.sum(Transaction.recovered_amount)).scalar() or 0.0
+    recovered_count = recovered.count()
     
     # Revenue at Risk (failed but not recovered and not escalated)
     revenue_at_risk = db.query(func.sum(Transaction.amount)).filter(
@@ -61,7 +62,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     successful_actions = db.query(RecoveryAction).filter(RecoveryAction.status == "success").count()
     
     # Escalation Count
-    escalation_count = db.query(Transaction).filter(Transaction.status == "escalated").count()
+    escalation_count = failed_cohort.filter(Transaction.status == "escalated").count()
     
     # Recovery Rate (recovered payments / failed cohort)
     recovery_rate = (recovered_count / failed_cohort_count) * 100
