@@ -109,7 +109,6 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     funnel_recovered = recovered_count
 
     # Risk Distribution based on historical audit log probabilities
-    # Defaulting to standard distributions if no audits are present
     risk_low = db.query(AuditLog).filter(AuditLog.prediction_probability < 0.3).count()
     risk_med = db.query(AuditLog).filter(
         and_(
@@ -119,10 +118,6 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     ).count()
     risk_high = db.query(AuditLog).filter(AuditLog.prediction_probability >= 0.7).count()
     
-    # Fallback to defaults if no audit data exists yet
-    if risk_low + risk_med + risk_high == 0:
-        risk_low, risk_med, risk_high = 210, 480, 810
-        
     return {
         "revenue_at_risk": round(revenue_at_risk, 2),
         "recovery_candidates": candidates_count,
