@@ -18,8 +18,8 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     Fetch fintech-grade metrics, funnel details, risk distributions, and action counts.
     """
     # Total failed transactions (initial cohort)
-    failed_cohort = db.query(Transaction).filter(Transaction.gateway_code.isnot(None)).all()
-    failed_cohort_count = len(failed_cohort)
+    failed_cohort = db.query(Transaction).filter(Transaction.gateway_code.isnot(None))
+    failed_cohort_count = failed_cohort.count()
     
     if failed_cohort_count == 0:
         return {
