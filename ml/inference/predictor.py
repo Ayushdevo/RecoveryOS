@@ -3,6 +3,7 @@ import math
 import pickle
 import pandas as pd
 import numpy as np
+from pathlib import Path
 from typing import Dict, Any, Tuple
 
 # Intervention cost definitions
@@ -22,8 +23,9 @@ INTERVENTION_ANNOYANCE_COSTS = {
 }
 
 class RecoveryPredictor:
-    def __init__(self, model_path: str = "ml/models/champion_model.pkl"):
-        self.model_path = model_path
+    def __init__(self, model_path: str | Path | None = None):
+        default_path = Path(__file__).resolve().parents[1] / "models" / "champion_model.pkl"
+        self.model_path = default_path if model_path is None else model_path
         self.pipeline = None
         self.features = []
         self.num_features = []
