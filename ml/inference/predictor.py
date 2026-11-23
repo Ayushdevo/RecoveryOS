@@ -91,6 +91,8 @@ class RecoveryPredictor:
         for action, prob in probs.items():
             if action not in INTERVENTION_COSTS:
                 raise ValueError(f"Unknown intervention: {action}")
+            if isinstance(prob, (bool, np.bool_)) or not 0.0 <= prob <= 1.0:
+                raise ValueError(f"Invalid recovery probability for intervention: {action}")
             cost = INTERVENTION_COSTS.get(action, 0.0)
             annoyance = INTERVENTION_ANNOYANCE_COSTS.get(action, 0.0)
             
