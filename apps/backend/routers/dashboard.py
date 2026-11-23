@@ -410,7 +410,7 @@ async def trigger_demo_scenario(payload: Dict[str, int], db: Session = Depends(g
         raise HTTPException(status_code=400, detail="Invalid scenario ID. Use 1 or 2.")
 
 class TransactionUpdate(BaseModel):
-    amount: float
+    amount: float = Field(gt=0, allow_inf_nan=False, strict=True)
     payment_method: str
     gateway_code: str
     status: str
