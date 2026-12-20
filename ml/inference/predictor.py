@@ -102,13 +102,13 @@ class RecoveryPredictor:
         Returns: { action: (expected_value, success_probability) }
         Formula: E[V] = P(success) * amount - cost - (1 - P(success)) * annoyance_cost
         """
-        if not math.isfinite(amount) or amount <= 0:
+        if isinstance(amount, (bool, np.bool_)) or not isinstance(amount, Real) or not math.isfinite(amount) or amount <= 0:
             raise ValueError("amount must be finite and positive")
         expected_values = {}
         for action, prob in probs.items():
             if action not in INTERVENTION_COSTS:
                 raise ValueError(f"Unknown intervention: {action}")
-            if isinstance(prob, (bool, np.bool_)) or not 0.0 <= prob <= 1.0:
+            if isinstance(prob, (bool, np.bool_)) or not isinstance(prob, Real) or not 0.0 <= prob <= 1.0:
                 raise ValueError(f"Invalid recovery probability for intervention: {action}")
             cost = INTERVENTION_COSTS.get(action, 0.0)
             annoyance = INTERVENTION_ANNOYANCE_COSTS.get(action, 0.0)
