@@ -56,6 +56,8 @@ class RecoveryPredictor:
                 or set(classes) != {0, 1}):
             raise ValueError("Model must expose binary recovery classes 0 and 1.")
         raw = self.pipeline.predict_proba(X)
+        if np.ma.is_masked(raw):
+            raise ValueError("Model returned masked recovery probabilities.")
         probabilities = np.asarray(raw)
         if (probabilities.shape != (len(X), 2) or probabilities.dtype.kind not in "iuf"
                 or (isinstance(raw, (tuple, list)) and any(
