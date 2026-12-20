@@ -1,5 +1,6 @@
 import os
 import math
+from numbers import Real
 import pickle
 import pandas as pd
 import numpy as np
@@ -46,10 +47,24 @@ class RecoveryPredictor:
     def predict_probs(self, X: pd.DataFrame) -> np.ndarray:
         if self.pipeline is None:
             raise ValueError("Model pipeline is not loaded.")
-        classes = list(self.pipeline.classes_)
-        if 1 not in classes:
-            raise ValueError("Model must include the recovered class label 1.")
-        return self.pipeline.predict_proba(X)[:, classes.index(1)]
+        try:
+            classes = list(self.pipeline.classes_)
+        except (AttributeError, TypeError) as exc:
+            raise ValueError("Model must expose binary recovery classes 0 and 1.") from exc
+        if (len(classes) != 2 or any(isinstance(label, (bool, np.bool_)) or
+                not isinstance(label, Real) or label not in (0, 1) for label in classes)
+                or set(classes) != {0, 1}):
+            raise ValueError("Model must expose binary recovery classes 0 and 1.")
+        raw = self.pipeline.predict_proba(X)
+        probabilities = np.asarray(raw)
+        if (probabilities.shape != (len(X), 2) or probabilities.dtype.kind not in "iuf"
+                or (isinstance(raw, (tuple, list)) and any(
+                    isinstance(value, (bool, np.bool_)) for value in np.asarray(raw, dtype=object).flat))
+                or not np.isfinite(probabilities).all()
+                or np.any((probabilities < 0) | (probabilities > 1))
+                or not np.allclose(probabilities.sum(axis=1), 1., rtol=0, atol=1e-6)):
+            raise ValueError("Model returned invalid recovery probabilities.")
+        return probabilities[:, classes.index(1)]
 
     def predict_action_probabilities(self, customer_data: Dict[str, Any], transaction_data: Dict[str, Any]) -> Dict[str, float]:
         """
