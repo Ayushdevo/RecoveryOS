@@ -108,7 +108,11 @@ class RecoveryPredictor:
         Returns: { action: (expected_value, success_probability) }
         Formula: E[V] = P(success) * amount - cost - (1 - P(success)) * annoyance_cost
         """
-        if isinstance(amount, (bool, np.bool_)) or not isinstance(amount, Real) or not math.isfinite(amount) or amount <= 0:
+        try:
+            valid_amount = not isinstance(amount, (bool, np.bool_)) and isinstance(amount, Real) and math.isfinite(amount) and amount > 0
+        except OverflowError:
+            valid_amount = False
+        if not valid_amount:
             raise ValueError("amount must be finite and positive")
         expected_values = {}
         for action, prob in probs.items():
@@ -130,6 +134,8 @@ class RecoveryPredictor:
         Predict probability, compute expected value, and return ranked recommendations.
         """
         probs = self.predict_action_probabilities(customer_data, transaction_data)
+        if not isinstance(probs, Mapping) or set(probs) != set(INTERVENTION_COSTS):
+            raise ValueError("Recovery rankings require one probability for each intervention")
         ev_map = self.calculate_expected_values(probs, transaction_data["amount"])
         
         # Rank by Expected Value descending
