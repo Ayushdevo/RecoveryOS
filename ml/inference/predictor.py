@@ -1,6 +1,7 @@
 import os
 import math
 from numbers import Real
+from collections.abc import Mapping, Set
 import pickle
 import pandas as pd
 import numpy as np
@@ -48,7 +49,10 @@ class RecoveryPredictor:
         if self.pipeline is None:
             raise ValueError("Model pipeline is not loaded.")
         try:
-            classes = list(self.pipeline.classes_)
+            raw_classes = self.pipeline.classes_
+            if isinstance(raw_classes, (str, bytes, Mapping, Set)) or np.ma.is_masked(raw_classes):
+                raise TypeError("ordered class metadata required")
+            classes = list(raw_classes)
         except (AttributeError, TypeError) as exc:
             raise ValueError("Model must expose binary recovery classes 0 and 1.") from exc
         if (len(classes) != 2 or any(isinstance(label, (bool, np.bool_)) or
