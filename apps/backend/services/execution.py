@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import and_
 from apps.backend.models import Transaction, RecoveryAction, AuditLog
 from apps.backend.config import settings
-from apps.backend.services.gateway_outcome import classify_gateway_outcome
+from apps.backend.services.gateway_outcome import classify_gateway_outcome, parse_gateway_reply
 
 class ExecutionService:
     def __init__(self, base_url: str = None):
@@ -140,18 +140,17 @@ class ExecutionService:
                     response = await client.post(url, json=payload, headers=headers, timeout=5.0)
                     
                     if response.status_code == 200:
-                        data = response.json()
-                        if data.get("status") == "captured" or data.get("status") == "notified":
-                            return {"success": True, "data": data}
-                        else:
-                            return {"success": False, "error": data.get("failure_reason", "Simulator returned failure")}
+                        try:
+                            data = response.json()
+                        except (ValueError, UnicodeError):
+                            return {"success": False, "error": "Malformed gateway response"}
+                        return parse_gateway_reply(data, transaction_id, action_type)
                     elif response.status_code >= 500:
                         # Server error, candidate for retry
                         raise httpx.HTTPStatusError("Gateway Error", request=response.request, response=response)
                     else:
                         # Client error (400, etc), do not retry
-                        data = response.json()
-                        return {"success": False, "error": data.get("detail", "Bad Request")}
+                        return {"success": False, "error": f"Gateway rejected request ({response.status_code})"}
                         
                 except (httpx.RequestError, httpx.HTTPStatusError) as e:
                     print(f"HTTP attempt {retry + 1} failed for {action_type} on transaction {transaction_id}. Error: {e}")
