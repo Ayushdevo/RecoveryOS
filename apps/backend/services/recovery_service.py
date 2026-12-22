@@ -148,9 +148,13 @@ class RecoveryService:
                     attempt=attempt
                 )
                 
-                if exec_result["status"] == "success":
+                if exec_result["status"] == "success" and exec_result.get("recovered") is True:
                     recovered_amount = tx.amount
                     status_msg = f"Recovery succeeded via {planned_action}."
+                elif exec_result["status"] == "notified":
+                    status_msg = "Notification delivered; payment has not been settled."
+                    tx.status = "failed"
+                    db.commit()
                 else:
                     status_msg = f"Recovery attempt failed: {exec_result.get('error')}"
                     tx.status = "failed"
@@ -181,7 +185,8 @@ class RecoveryService:
             )
             
             return {
-                "status": "success" if recovered_amount > 0 else "failed",
+                "status": ("success" if recovered_amount > 0 else
+                           "notified" if exec_result and exec_result["status"] == "notified" else "failed"),
                 "action": planned_action,
                 "policy": policy_decision,
                 "policy_reason": policy_reason,

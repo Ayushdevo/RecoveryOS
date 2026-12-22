@@ -77,7 +77,7 @@ class PolicyEngine:
                     Transaction.customer_id == customer.id,
                     RecoveryAction.action_type.in_(["reminder", "link"]),
                     RecoveryAction.executed_at >= cooldown_cutoff,
-                    RecoveryAction.status == "success"
+                    RecoveryAction.status.in_(["success", "notified"])
                 )
             ).first()
             

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import and_
 from apps.backend.models import Transaction, RecoveryAction, AuditLog
 from apps.backend.config import settings
+from apps.backend.services.gateway_outcome import classify_gateway_outcome
 
 class ExecutionService:
     def __init__(self, base_url: str = None):
@@ -32,6 +33,9 @@ class ExecutionService:
                     "source": "cache",
                     "recovered": True
                 }
+            elif existing_action.status == "notified":
+                return {"action_id": existing_action.id, "status": "notified",
+                        "source": "cache", "recovered": False}
             elif existing_action.status == "executing":
                 print(f"Idempotency hit! Action {idempotency_key} is currently executing. Blocking duplicate request.")
                 return {
@@ -61,11 +65,17 @@ class ExecutionService:
         
         # 4. Update Database State based on results
         action_record.executed_at = datetime.datetime.utcnow()
-        if result["success"]:
+        tx = db.query(Transaction).filter(Transaction.id == transaction_id).first()
+        outcome = classify_gateway_outcome(action_type, result, tx.amount if tx else None)
+        if outcome == "notified":
+            action_record.status = "notified"
+            if tx and tx.status == "processing":
+                tx.status = "failed"  # The customer has not settled yet.
+            db.commit()
+            return {"action_id": action_id, "status": "notified",
+                    "source": "execution", "recovered": False}
+        if outcome == "success":
             action_record.status = "success"
-            
-            # If the intervention recovered the payment, update the transaction status
-            tx = db.query(Transaction).filter(Transaction.id == transaction_id).first()
             if tx:
                 tx.status = "captured"
                 tx.recovered = True
@@ -82,7 +92,9 @@ class ExecutionService:
             }
         else:
             action_record.status = "failed"
-            action_record.error_message = result.get("error", "Unknown execution error")
+            action_record.error_message = (
+                result.get("error") if isinstance(result, dict) else None
+            ) or "Gateway did not confirm the expected payment capture"
             
             # If it's a retry action, update the transaction retry count anyway
             if action_type == "retry":
@@ -96,7 +108,7 @@ class ExecutionService:
                 "status": "failed",
                 "source": "execution",
                 "recovered": False,
-                "error": result.get("error")
+                "error": action_record.error_message
             }
 
     async def _http_call_with_backoff(self, transaction_id: str, action_type: str, attempt: int) -> dict:
