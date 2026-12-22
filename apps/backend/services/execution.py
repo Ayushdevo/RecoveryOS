@@ -36,8 +36,12 @@ class ExecutionService:
             elif existing_action.status == "notified":
                 return {"action_id": existing_action.id, "status": "notified",
                         "source": "cache", "recovered": False}
-            elif existing_action.status == "executing":
-                print(f"Idempotency hit! Action {idempotency_key} is currently executing. Blocking duplicate request.")
+            elif existing_action.status == "failed":
+                return {"action_id": existing_action.id, "status": "failed",
+                        "source": "cache", "recovered": False,
+                        "error": existing_action.error_message or "Previous action failed"}
+            else:
+                print(f"Idempotency hit! Action {idempotency_key} is already recorded. Blocking duplicate request.")
                 return {
                     "action_id": existing_action.id,
                     "status": "executing",
