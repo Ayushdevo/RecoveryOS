@@ -5,17 +5,9 @@ import pandas as pd
 import numpy as np
 from typing import Dict, Any, List
 
-# Set random seeds for reproducibility
-random.seed(42)
-np.random.seed(42)
-
-# Directory setup
-os.makedirs("data", exist_ok=True)
-
 # Configurations
 NUM_CUSTOMERS = 12000
 NUM_TRANSACTIONS = 55000
-START_DATE = datetime.datetime.now() - datetime.timedelta(days=60)
 
 MERCHANT_CATEGORIES = ["SaaS", "E-commerce", "Edtech", "Financial Services", "Gaming"]
 PAYMENT_METHODS = ["UPI", "card", "netbanking", "wallet"]
@@ -34,27 +26,31 @@ FAILURE_CODES = {
     "BAD_REQUEST_PAYMENT_CARD_BLOCKED": ("permanent", 0.05, "Card blocked by issuer bank"),
 }
 
-def generate_customers() -> pd.DataFrame:
+def generate_customers(num_customers=NUM_CUSTOMERS, *, seed=42) -> pd.DataFrame:
+    if type(num_customers) is not int or num_customers < 1:
+        raise ValueError('num_customers must be a positive integer')
+    rng = random.Random(seed)
+    nrng = np.random.default_rng(seed)
     customers = []
-    for i in range(NUM_CUSTOMERS):
+    for i in range(num_customers):
         cust_id = f"cust_{100000 + i}"
-        tenure = int(np.random.exponential(scale=120) + 1)  # average tenure ~4 months
-        category = random.choice(MERCHANT_CATEGORIES)
-        pref_method = np.random.choice(PAYMENT_METHODS, p=[0.5, 0.3, 0.15, 0.05])
+        tenure = int(nrng.exponential(scale=120) + 1)  # average tenure ~4 months
+        category = rng.choice(MERCHANT_CATEGORIES)
+        pref_method = nrng.choice(PAYMENT_METHODS, p=[0.5, 0.3, 0.15, 0.05])
         
         # Customer success rates (most are high, some are low/new)
         # Bimodal success distribution
-        if random.random() < 0.15:
-            success_rate = random.uniform(0.1, 0.6)
+        if rng.random() < 0.15:
+            success_rate = rng.uniform(0.1, 0.6)
         else:
-            success_rate = random.uniform(0.7, 0.98)
+            success_rate = rng.uniform(0.7, 0.98)
             
         failure_rate = 1.0 - success_rate
         
         # Recent velocity profile
-        velocity = int(np.random.poisson(lam=0.4))
+        velocity = int(nrng.poisson(lam=0.4))
         
-        time_since_success = float(np.random.exponential(scale=10))
+        time_since_success = float(nrng.exponential(scale=10))
         if success_rate < 0.5:
             time_since_success += 15.0
             
@@ -70,44 +66,52 @@ def generate_customers() -> pd.DataFrame:
         })
     return pd.DataFrame(customers)
 
-def generate_transactions(df_cust: pd.DataFrame) -> pd.DataFrame:
+def generate_transactions(df_cust: pd.DataFrame, num_transactions=NUM_TRANSACTIONS, *, seed=42, start_date=None) -> pd.DataFrame:
+    if type(num_transactions) is not int or num_transactions < 1:
+        raise ValueError('num_transactions must be a positive integer')
+    if df_cust.empty or not df_cust['customer_id'].is_unique:
+        raise ValueError('Customer profiles must be nonempty with unique identifiers')
+    if start_date is not None and not isinstance(start_date, datetime.datetime):
+        raise ValueError('start_date must be a datetime')
+    rng = random.Random(seed)
+    nrng = np.random.default_rng(seed)
     transactions = []
     cust_dict = df_cust.set_index("customer_id").to_dict(orient="index")
     cust_ids = df_cust["customer_id"].tolist()
     
-    current_time = START_DATE
+    current_time = start_date if start_date is not None else datetime.datetime.now() - datetime.timedelta(days=60)
     
-    for i in range(NUM_TRANSACTIONS):
+    for i in range(num_transactions):
         tx_id = f"pay_{200000 + i}"
-        cust_id = random.choice(cust_ids)
+        cust_id = rng.choice(cust_ids)
         cust = cust_dict[cust_id]
         
         # Increment time slightly
-        current_time += datetime.timedelta(seconds=random.randint(15, 180))
+        current_time += datetime.timedelta(seconds=rng.randint(15, 180))
         
         # Amount distribution depends on merchant category
         cat = cust["merchant_category"]
         if cat == "SaaS":
-            amount = float(np.random.choice([999, 1999, 4999, 9999, 14999]))
+            amount = float(nrng.choice([999, 1999, 4999, 9999, 14999]))
         elif cat == "Edtech":
-            amount = float(np.random.uniform(5000, 35000))
+            amount = float(nrng.uniform(5000, 35000))
         elif cat == "E-commerce":
-            amount = float(np.random.exponential(scale=2000) + 150)
+            amount = float(nrng.exponential(scale=2000) + 150)
         elif cat == "Financial Services":
-            amount = float(np.random.uniform(1000, 80000))
+            amount = float(nrng.uniform(1000, 80000))
         else: # Gaming
-            amount = float(np.random.choice([100, 250, 500, 1000, 5000]))
+            amount = float(nrng.choice([100, 250, 500, 1000, 5000]))
             
         amount = round(amount, 2)
-        method = np.random.choice(PAYMENT_METHODS, p=[0.45, 0.35, 0.15, 0.05])
+        method = nrng.choice(PAYMENT_METHODS, p=[0.45, 0.35, 0.15, 0.05])
         
         # Determine if primary transaction fails
         # Failure probability correlates with historical_failure_rate + some random noise
-        fail_prob = cust["historical_failure_rate"] * 0.8 + random.uniform(0.01, 0.15)
+        fail_prob = cust["historical_failure_rate"] * 0.8 + rng.uniform(0.01, 0.15)
         # Ensure fail_prob stays bounded
         fail_prob = min(max(fail_prob, 0.02), 0.95)
         
-        status = "captured" if random.random() > fail_prob else "failed"
+        status = "captured" if rng.random() > fail_prob else "failed"
         
         gateway_code = None
         failure_reason = None
@@ -131,7 +135,7 @@ def generate_transactions(df_cust: pd.DataFrame) -> pd.DataFrame:
                 code_choices = list(FAILURE_CODES.keys())
                 code_weights = [0.2, 0.2, 0.1, 0.2, 0.15, 0.1, 0.05]
                 
-            gateway_code = np.random.choice(code_choices, p=code_weights)
+            gateway_code = nrng.choice(code_choices, p=code_weights)
             failure_reason = FAILURE_CODES[gateway_code][2]
             
             # Now simulate recovery decision and outcome
@@ -155,23 +159,23 @@ def generate_transactions(df_cust: pd.DataFrame) -> pd.DataFrame:
                 
             # Interventions historically applied
             if fail_type == "transient":
-                if random.random() < 0.8:
+                if rng.random() < 0.8:
                     selected_intervention = "retry"
-                    is_retry_success = random.random() < rec_prob
+                    is_retry_success = rng.random() < rec_prob
                     if is_retry_success:
                         recovered = True
                         recovered_amount = amount
             elif fail_type == "user_error":
-                if random.random() < 0.6:
+                if rng.random() < 0.6:
                     selected_intervention = "reminder"
-                    is_reminder_success = random.random() < rec_prob
+                    is_reminder_success = rng.random() < rec_prob
                     if is_reminder_success:
                         recovered = True
                         recovered_amount = amount
             elif fail_type == "permanent":
-                if random.random() < 0.4:
+                if rng.random() < 0.4:
                     selected_intervention = "link"
-                    is_link_success = random.random() < rec_prob
+                    is_link_success = rng.random() < rec_prob
                     if is_link_success:
                         recovered = True
                         recovered_amount = amount
@@ -197,6 +201,7 @@ def generate_transactions(df_cust: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(transactions)
 
 def main():
+    os.makedirs("data", exist_ok=True)
     print("Generating Customer Profiles...")
     df_cust = generate_customers()
     df_cust.to_csv("data/customers.csv", index=False)
