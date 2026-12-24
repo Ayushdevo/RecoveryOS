@@ -102,7 +102,7 @@ class RecoveryPredictor:
         
         return {interventions[i]: float(probs[i]) for i in range(len(interventions))}
 
-    def calculate_expected_values(self, probs: Dict[str, float], amount: float) -> Dict[str, Tuple[float, float]]:
+    def calculate_expected_values(self, probs: Dict[str, float], amount: float, *, round_output: bool = True) -> Dict[str, Tuple[float, float]]:
         """
         Calculate Expected Recovery Value for each intervention.
         Returns: { action: (expected_value, success_probability) }
@@ -125,7 +125,8 @@ class RecoveryPredictor:
             
             # Annoyance cost only impacts when the intervention fails
             expected_val = (prob * amount) - cost - ((1.0 - prob) * annoyance)
-            expected_values[action] = (round(expected_val, 2), round(prob, 4))
+            expected_values[action] = ((round(expected_val, 2), round(prob, 4))
+                                       if round_output else (expected_val, prob))
             
         return expected_values
 
@@ -136,19 +137,20 @@ class RecoveryPredictor:
         probs = self.predict_action_probabilities(customer_data, transaction_data)
         if not isinstance(probs, Mapping) or set(probs) != set(INTERVENTION_COSTS):
             raise ValueError("Recovery rankings require one probability for each intervention")
-        ev_map = self.calculate_expected_values(probs, transaction_data["amount"])
-        
-        # Rank by Expected Value descending
-        ranked = sorted(ev_map.items(), key=lambda x: x[1][0], reverse=True)
-        
+        ev_map = self.calculate_expected_values(probs, transaction_data["amount"], round_output=False)
+
+        # Display rounding must not change a recommendation. Equal expected
+        # values prefer the less costly, lower-friction intervention.
+        ranked = sorted(ev_map.items(), key=lambda item: (-item[1][0],
+                        INTERVENTION_COSTS[item[0]], INTERVENTION_ANNOYANCE_COSTS[item[0]], item[0]))
         best_action, (best_ev, best_prob) = ranked[0]
         
         return {
             "best_action": best_action,
-            "expected_value": best_ev,
-            "probability": best_prob,
+            "expected_value": round(best_ev, 2),
+            "probability": round(best_prob, 4),
             "all_options": {
-                action: {"expected_value": ev, "probability": prob}
+                action: {"expected_value": round(ev, 2), "probability": round(prob, 4)}
                 for action, (ev, prob) in ev_map.items()
             }
         }
