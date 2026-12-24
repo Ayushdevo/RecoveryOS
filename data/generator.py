@@ -1,4 +1,5 @@
-import os
+import argparse
+from pathlib import Path
 import random
 import datetime
 import pandas as pd
@@ -200,17 +201,34 @@ def generate_transactions(df_cust: pd.DataFrame, num_transactions=NUM_TRANSACTIO
         
     return pd.DataFrame(transactions)
 
-def main():
-    os.makedirs("data", exist_ok=True)
-    print("Generating Customer Profiles...")
-    df_cust = generate_customers()
-    df_cust.to_csv("data/customers.csv", index=False)
-    print(f"Saved {len(df_cust)} customers to data/customers.csv")
-    
-    print("Generating Transactions...")
-    df_tx = generate_transactions(df_cust)
-    df_tx.to_csv("data/transactions.csv", index=False)
-    print(f"Saved {len(df_tx)} transactions to data/transactions.csv")
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Generate synthetic recovery data without overwriting existing CSVs")
+    parser.add_argument("--customers", type=int, default=NUM_CUSTOMERS)
+    parser.add_argument("--transactions", type=int, default=NUM_TRANSACTIONS)
+    parser.add_argument("--customer-seed", type=int, default=42)
+    parser.add_argument("--transaction-seed", type=int, default=42)
+    parser.add_argument("--start-date", type=datetime.datetime.fromisoformat,
+                        help="ISO datetime for reproducible transaction timestamps")
+    parser.add_argument("--output-dir", type=Path, default=Path("data"))
+    args = parser.parse_args(argv)
+    paths = [args.output_dir / name for name in ("customers.csv", "transactions.csv")]
+    created = []
+    try:
+        if any(path.exists() or path.is_symlink() for path in paths):
+            raise FileExistsError("Output CSV already exists; choose a new output directory")
+        df_cust = generate_customers(args.customers, seed=args.customer_seed)
+        df_tx = generate_transactions(df_cust, args.transactions, seed=args.transaction_seed,
+                                      start_date=args.start_date)
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        for path, frame in zip(paths, (df_cust, df_tx)):
+            with path.open("x", encoding="utf-8", newline="") as stream:
+                created.append(path)
+                frame.to_csv(stream, index=False)
+        print(f"Saved {len(df_cust)} customers and {len(df_tx)} transactions to {args.output_dir}")
+    except (ValueError, OSError) as exc:
+        for path in created:
+            path.unlink(missing_ok=True)
+        parser.error(str(exc))
     
     # Quick statistics
     failed_initial = df_tx[df_tx["gateway_code"].notnull()]
@@ -219,7 +237,10 @@ def main():
     print(f"Successful Transactions: {len(df_tx[df_tx['status'] == 'captured'])}")
     print(f"Initially Failed Transactions: {len(failed_initial)}")
     print(f"Recovered Transactions: {df_tx['recovered'].sum()}")
-    print(f"Natural Recovery Rate: {df_tx['recovered'].sum() / len(failed_initial) * 100:.2f}% of failures")
+    if len(failed_initial):
+        print(f"Natural Recovery Rate: {df_tx['recovered'].sum() / len(failed_initial) * 100:.2f}% of failures")
+    else:
+        print("Natural Recovery Rate: N/A (no initially failed transactions)")
     print(f"Recovered Revenue: INR {df_tx['recovered_amount'].sum():,.2f}")
 
 if __name__ == "__main__":
